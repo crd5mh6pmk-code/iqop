@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>لوحة التحكم بالأجهزة</title>
+<style>
+:root{--bg:#f2f4f0;--surface:#fff;--ink:#16302d;--muted:#66797a;--line:#d9e0dc;--accent:#0f6b63;--warm:#d89a1d;--up:#1b7a4b;--down:#b3402f}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1b1a;--surface:#162624;--ink:#e6efec;--muted:#93a7a4;--line:#27403d;--accent:#4cc4b6;--warm:#f0b840;--up:#5fd49a;--down:#f08673;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Tahoma,Arial,sans-serif;line-height:1.6}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 18px 48px}
+h1{font-size:26px;margin:0}
+.sub{color:var(--muted);font-size:14px;margin:2px 0 18px}
+.add{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+input{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);min-width:0}
+input:focus-visible,button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+.btn{font:inherit;border:0;background:var(--accent);color:var(--bg);padding:9px 18px;border-radius:8px;cursor:pointer;font-weight:700}
+.btn.ghost{background:none;color:var(--muted);border:1px solid var(--line);font-weight:400;padding:4px 10px;font-size:13px}
+.devs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.dev{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.name{font-weight:700;font-size:17px}
+.ip{color:var(--muted);font-size:13px;direction:ltr;text-align:right}
+.st{font-size:13px;display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--down)}
+.on .dot{background:var(--up)}
+.meta{display:flex;gap:22px;margin:10px 0 14px;font-size:14px;color:var(--muted)}
+.meta b{display:block;color:var(--ink);font-size:20px;font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.sw{position:relative;width:46px;height:26px;border:0;border-radius:13px;background:var(--line);cursor:pointer;padding:0}
+.sw::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:inset-inline-start .15s}
+.sw[aria-checked="true"]{background:var(--accent)}
+.sw[aria-checked="true"]::after{inset-inline-start:23px}
+.sw:disabled{opacity:.4;cursor:not-allowed}
+.empty{color:var(--muted);padding:30px 0;text-align:center;grid-column:1/-1}
+.note{color:var(--muted);font-size:13px;margin-top:22px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>لوحة التحكم بالأجهزة</h1>
+<p class="sub">أضف عنوان IP للوحة ESP32 وتحكم بالمرحلات مباشرة. اكتب demo لتجربة بدون جهاز.</p>
+<div class="add">
+  <input id="n" placeholder="اسم الجهاز" aria-label="اسم الجهاز">
+  <input id="ip" placeholder="192.168.1.50 أو demo" dir="ltr" aria-label="عنوان IP">
+  <button class="btn" id="addBtn">إضافة جهاز</button>
+</div>
+<div class="devs" id="devs"></div>
+<p class="note">الجهاز واللوحة لازم يكونون على نفس شبكة الواي فاي. أسماء القنوات تتغير بالضغط على اسمها.</p>
+</div>
+<script>
+let devices=[];
+try{devices=JSON.parse(localStorage.getItem('iot-devices')||'[]')}catch(e){}
+const live={};
+const save=()=>{try{localStorage.setItem('iot-devices',JSON.stringify(devices.map(d=>({id:d.id,name:d.name,ip:d.ip,ch:d.ch}))))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function api(d,path){
+  if(d.ip==='demo'){
+    const s=live[d.id]||(live[d.id]={relays:[false,false,false,false],temp:41.2,uptime:0,t0:Date.now()});
+    if(path.startsWith('/set')){const q=new URLSearchParams(path.split('?')[1]);s.relays[+q.get('ch')]=q.get('state')==='1'}
+    s.temp=+(41+Math.random()*3).toFixed(1);s.uptime=Math.round((Date.now()-s.t0)/1000);
+    return JSON.parse(JSON.stringify(s));
+  }
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),2500);
+  try{const r=await fetch('http://'+d.ip+path,{signal:c.signal});if(!r.ok)throw 0;return await r.json()}
+  finally{clearTimeout(t)}
+}
+
+const fmt=s=>s>=3600?Math.floor(s/3600)+' س':s>=60?Math.floor(s/60)+' د':s+' ث';
+function card(d){
+  const s=d.status,ok=!!s;
+  const rows=[0,1,2,3].map(i=>`<div class="row"><button class="btn ghost" data-r="${d.id}:${i}">${esc(d.ch[i])}</button><button class="sw" role="switch" aria-checked="${ok&&s.relays[i]}" aria-label="${esc(d.ch[i])}" data-t="${d.id}:${i}" ${ok?'':'disabled'}></button></div>`).join('');
+  return `<article class="dev ${ok?'on':''}"><div class="top"><div><div class="name">${esc(d.name)}</div><div class="ip">${esc(d.ip)}</div></div><div class="st"><span class="dot"></span>${ok?'متصل':'غير متصل'}</div></div>
+  <div class="meta"><div>حرارة الشريحة<b>${ok?s.temp+'°':'—'}</b></div><div>مدة التشغيل<b>${ok?fmt(s.uptime):'—'}</b></div></div>${rows}
+  <div style="margin-top:12px"><button class="btn ghost" data-del="${d.id}">حذف الجهاز</button></div></article>`;
+}
+function draw(){
+  document.getElementById('devs').innerHTML=devices.length?devices.map(card).join(''):'<div class="empty">ما فيه أجهزة بعد. أضف أول جهاز من الأعلى.</div>';
+}
+async function poll(d){try{d.status=await api(d,'/status')}catch(e){d.status=null}}
+async function pollAll(){await Promise.all(devices.map(poll));draw()}
+
+document.getElementById('addBtn').onclick=()=>{
+  const n=document.getElementById('n').value.trim(),ip=document.getElementById('ip').value.trim();
+  if(!ip){document.getElementById('ip').focus();return}
+  devices.push({id:Date.now().toString(36),name:n||'جهاز '+(devices.length+1),ip:ip.toLowerCase()==='demo'?'demo':ip,ch:['القناة ١','القناة ٢','القناة ٣','القناة ٤'],status:null});
+  document.getElementById('n').value='';document.getElementById('ip').value='';
+  save();draw();pollAll();
+};
+document.getElementById('devs').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.del){devices=devices.filter(d=>d.id!==b.dataset.del);save();draw();return}
+  if(b.dataset.r){const [id,i]=b.dataset.r.split(':'),d=devices.find(x=>x.id===id);const v=prompt('اسم القناة',d.ch[i]);if(v){d.ch[i]=v.trim();save();draw()}return}
+  if(b.dataset.t){
+    const [id,i]=b.dataset.t.split(':'),d=devices.find(x=>x.id===id);
+    const want=b.getAttribute('aria-checked')!=='true';
+    b.setAttribute('aria-checked',want);
+    try{d.status=await api(d,`/set?ch=${i}&state=${want?1:0}`)}catch(err){d.status=null}
+    draw();
+  }
+};
+devices.forEach(d=>{d.status=null;d.ch=d.ch||['القناة ١','القناة ٢','القناة ٣','القناة ٤']});
+draw();pollAll();setInterval(pollAll,3000);
+</script>
+</body>
+</html>
