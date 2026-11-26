@@ -1,0 +1,6 @@
+{
+  "appId": "com.example.iotpanel",
+  "appName": "لوحة الأجهزة",
+  "webDir": "www",
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}
